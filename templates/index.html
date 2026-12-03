@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PT SWD - OPERATION & FINISHGOODS STATUS</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            background-color: #0b0f17;
+            color: #ffffff;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+    </style>
+</head>
+<body class="p-6">
+    <!-- HEADER MAIN -->
+    <div class="flex flex-col md:flex-row justify-between items-center mb-6 bg-gray-900/80 p-4 rounded-xl border border-gray-800 shadow-lg gap-4">
+        <div class="flex items-center gap-3">
+            <h1 class="text-2xl font-bold tracking-wider text-white">PT SWD - OPERATION & FINISHGOODS STATUS</h1>
+            <span id="area-badge" class="bg-emerald-500/20 text-emerald-400 text-xs font-semibold px-3 py-1 rounded-full border border-emerald-500/30">SEMUA AREA</span>
+        </div>
+
+        <!-- NAVIGATION TAB -->
+        <div class="flex items-center gap-2 bg-gray-950 p-1.5 rounded-lg border border-gray-800">
+            <button onclick="changeArea('ALL')" id="btn-ALL" class="px-4 py-2 rounded-md text-xs font-bold transition bg-sky-500 text-white shadow">TV CSKD (SEMUA LINE)</button>
+            <button onclick="changeArea('DMS')" id="btn-DMS" class="px-4 py-2 rounded-md text-xs font-bold transition text-gray-400 hover:text-white">TV DMS (ACQ & ABA)</button>
+        </div>
+
+        <div id="real-timer" class="text-xl font-mono font-bold text-sky-400">00.00.00</div>
+    </div>
+
+    <!-- GRID CARDS (GRID BESAR 6 KOLOM) -->
+    <div id="cards-grid" class="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-4">
+        <div class="col-span-full text-center py-20 text-gray-500 font-mono">Memuat data dashboard...</div>
+    </div>
+
+    <script>
+        // Ambil filter area dari URL Parameter (contoh: ?area=DMS)
+        const urlParams = new URLSearchParams(window.location.search);
+        let currentFilter = urlParams.get('area') || 'ALL';
+        let rawCardsData = [];
+
+        function updateClock() {
+            const now = new Date();
+            const hours = String(now.getHours()).padStart(2, '0');
+            const minutes = String(now.getMinutes()).padStart(2, '0');
+            const seconds = String(now.getSeconds()).padStart(2, '0');
+            document.getElementById('real-timer').innerText = `${hours}.${minutes}.${seconds}`;
+        }
+        setInterval(updateClock, 1000);
+        updateClock();
+
+        // Refresh Browser Tengah Malam (00:00)
+        setInterval(() => {
+            const d = new Date();
+            if (d.getHours() === 0 && d.getMinutes() === 0 && d.getSeconds() < 3) {
+                location.reload(true);
+            }
+        }, 1000);
+
+        function changeArea(areaKey) {
+            window.history.pushState({}, '', `?area=${areaKey}`);
+            currentFilter = areaKey;
+            updateTabStyle();
+            renderGrid();
+        }
+
+        function updateTabStyle() {
+            const badge = document.getElementById('area-badge');
+            
+            if (currentFilter === 'DMS') {
+                badge.innerText = "TV DMS (ACQ & ABA)";
+            } else {
+                badge.innerText = "TV CSKD (SEMUA LINE)";
+            }
+
+            ['ALL', 'DMS'].forEach(key => {
+                const btn = document.getElementById(`btn-${key}`);
+                if (btn) {
+                    if (key === currentFilter) {
+                        btn.className = "px-4 py-2 rounded-md text-xs font-bold transition bg-sky-500 text-white shadow";
+                    } else {
+                        btn.className = "px-4 py-2 rounded-md text-xs font-bold transition text-gray-400 hover:text-white";
+                    }
+                }
+            });
+        }
+
+        async function fetchDashboardData() {
+            try {
+                const response = await fetch('/api/dashboard-data?t=' + new Date().getTime());
+                const data = await response.json();
+                
+                if (data.cards) {
+                    rawCardsData = data.cards;
+                } else if (data.grouped_areas) {
+                    rawCardsData = Object.values(data.grouped_areas).flat();
+                }
+
+                renderGrid();
+            } catch (err) {
+                console.error("Gagal memuat data dashboard:", err);
+            }
+        }
+
+        function renderGrid() {
+            if (!rawCardsData || rawCardsData.length === 0) return;
+
+            const gridContainer = document.getElementById('cards-grid');
+            gridContainer.innerHTML = '';
+
+            // Filter Kartu Berdasarkan Kebutuhan TV
+            const filteredCards = rawCardsData.filter(card => {
+                const name = card.machine_name.toUpperCase();
+                
+                // Mode TV DMS: Khusus ACQ dan ABA saja
+                if (currentFilter === 'DMS') {
+                    return name.includes('ACQ') || name === 'ABA' || name.startsWith('ABA');
+                }
+                
+                // Mode Default (TV CSKD): Menampilkan SEMUA LINE (CSKD, ACQ, INLINE, ABA, dll)
+                return true;
+            });
+
+            if (filteredCards.length === 0) {
+                gridContainer.innerHTML = `<div class="col-span-full text-center py-20 text-gray-500 font-mono">Tidak ada data line untuk area ini</div>`;
+                return;
+            }
+
+            // Render Kartu Tampilan Grid Besar
+            filteredCards.forEach(card => {
+                const percentColor = card.percentage >= 100 ? 'text-emerald-400' : (card.percentage > 0 ? 'text-amber-400' : 'text-amber-500');
+                
+                const cardHtml = `
+                    <div class="bg-gray-900/80 border border-gray-800 rounded-xl p-4 shadow-md hover:border-sky-500/50 transition">
+                        <div class="flex items-center gap-2 mb-2">
+                            <div class="w-2.5 h-2.5 rounded-full ${card.status === 'RUN' ? 'bg-emerald-400' : 'bg-red-400'}"></div>
+                            <h3 class="font-bold text-base tracking-wide text-white">${card.machine_name}</h3>
+                        </div>
+                        <div class="text-xs text-gray-400 truncate mb-1">${card.part_name || '-'}</div>
+                        <div class="text-sm font-bold text-cyan-400 truncate mb-3">${card.part_no || '-'}</div>
+                        
+                        <div class="bg-gray-950/90 rounded-lg p-2.5 grid grid-cols-3 text-center border border-gray-800/80">
+                            <div>
+                                <div class="text-[10px] text-gray-400 font-semibold mb-0.5">PLAN</div>
+                                <div class="text-sm font-bold text-sky-400">${card.plan.toLocaleString('id-ID')}</div>
+                            </div>
+                            <div>
+                                <div class="text-[10px] text-gray-400 font-semibold mb-0.5">ACTUAL</div>
+                                <div class="text-sm font-bold text-emerald-400">${card.actual.toLocaleString('id-ID')}</div>
+                            </div>
+                            <div>
+                                <div class="text-[10px] text-gray-400 font-semibold mb-0.5">%</div>
+                                <div class="text-sm font-bold ${percentColor}">${card.percentage}%</div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+                gridContainer.insertAdjacentHTML('beforeend', cardHtml);
+            });
+        }
+
+        // Inisialisasi awal
+        updateTabStyle();
+        setInterval(fetchDashboardData, 3000);
+        fetchDashboardData();
+    </script>
+</body>
+</html>
